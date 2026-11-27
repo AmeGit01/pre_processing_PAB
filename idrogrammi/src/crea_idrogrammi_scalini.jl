@@ -2,7 +2,7 @@
 crea_idrogrammi_scalini.jl
 
 Crea un idrogramma a scalini per ogni affluente del Brenta, partendo dagli idrogrammi
-della piena Vaia in basement_input/originali/.
+della piena Vaia in basement_input/originali_Vaia/.
 
 La portata totale segue gli stessi livelli per tutti gli affluenti, e ogni affluente ne
 riceve una quota fissa pari al suo massimo Vaia diviso la somma dei massimi:
@@ -11,24 +11,27 @@ riceve una quota fissa pari al suo massimo Vaia diviso la somma dei massimi:
 
 Così ogni affluente arriva allo stesso multiplo del proprio massimo Vaia.
 
-Ogni scalino dura 10 ore. Il salvataggio di BASEMENT ogni 36000 s cade 9 ore dopo la fine
+Il primo livello è l'1% di QTotaleMax; seguono NumeroScalini scalini di uguale altezza
+(QTotaleMax / NumeroScalini) fino a QTotaleMax. Ogni scalino dura 10 ore. Il salvataggio di BASEMENT ogni 36000 s cade 9 ore dopo la fine
 della rampa e 30 minuti prima della rampa successiva.
 
-Salva anche i grafici in immagini/scalini/: uno per affluente, uno per ognuno dei 4 tratti
+Salva anche i grafici in immagini/<nome cartella output>/: uno per affluente, uno per ognuno dei 4 tratti
 con la portata cumulata a fine tratto, e uno che confronta i 4 tratti.
 
 Uso (dalla cartella idrogrammi/, con il Project.toml di questa cartella):
-    julia --project=. src/crea_idrogrammi_scalini.jl [cartella_output]
-Senza argomenti scrive gli idrogrammi in basement_input/scalini/.
+    julia --project=. src/crea_idrogrammi_scalini.jl [cartella_output] [numero_scalini]
+Senza argomenti scrive 20 scalini in basement_input/scalini/. Ad esempio, per 40 scalini:
+    julia --project=. src/crea_idrogrammi_scalini.jl basement_input/scalini_40 40
 """
 
 ENV["GKSwstype"] = "100"    # GR senza finestra: i grafici vengono solo salvati
 
 using Printf, Plots, Plots.Measures
 
-const InputFolder  = normpath(joinpath(@__DIR__, "..", "basement_input", "originali"))
+const InputFolder  = normpath(joinpath(@__DIR__, "..", "basement_input", "originali_Vaia"))
 const OutputFolder = isempty(ARGS) ? normpath(joinpath(@__DIR__, "..", "basement_input", "scalini")) : ARGS[1]
-const ImmaginiFolder = normpath(joinpath(@__DIR__, "..", "immagini", "scalini"))
+const NumeroScalini = length(ARGS) >= 2 ? parse(Int, ARGS[2]) : 20
+const ImmaginiFolder = normpath(joinpath(@__DIR__, "..", "immagini", basename(rstrip(OutputFolder, '/'))))
 
 # Tratti da monte verso valle, con gli affluenti che entrano in ognuno. L'ordine è quello
 # dell'annidamento dei sottobacini in estrai_idrogrammi.jl. La portata di un tratto è cumulata:
@@ -45,10 +48,10 @@ const ColoreLinea = "#2a78d6"
 const ColoriTratti = ["#86b6ef", "#5598e7", "#2a78d6", "#144a8a"]   # da monte a valle, chiaro -> scuro
 const StileGrafico = (; xlabel="tempo [h]", ylabel="Portata [m³/s]", linewidth=2, gridalpha=0.15,
                       size=(1000, 560), dpi=150, left_margin=6mm, bottom_margin=6mm,
-                      xticks=0:24:216, framestyle=:axes, titlefontsize=11, top_margin=3mm)
+                      xticks=0:24:(10 * NumeroScalini + 24), framestyle=:axes, titlefontsize=11, top_margin=3mm)
 
 const QTotaleMax = 700.0                # m³/s, somma degli affluenti all'ultimo scalino
-const Livelli    = [1; 5:5:100] ./ 100  # frazioni di QTotaleMax, una per scalino
+const Livelli    = [0.01; (1:NumeroScalini) ./ NumeroScalini]  # frazioni di QTotaleMax, una per scalino
 const DurataScalino = 36000             # s, uguale all'intervallo di output di BASEMENT
 const Rampa         = 1800              # s, durata del passaggio tra due scalini
 const PrimaRampa    = 37800             # s, inizio della prima rampa

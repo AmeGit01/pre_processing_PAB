@@ -56,6 +56,9 @@ end
 function main()
     INPUT_FILE = INPUT_FOLDER * "lago_caldonazzo.csv"
     df = carica_dati(INPUT_FILE)
+	
+	@infiltrate 
+
     # println("Righe lette: ", nrow(df))
     date0 = DateTime("2018-01-01 00:00:00", dateformat"yyyy-mm-dd HH:MM:SS")
     dates = date0 .+ Second.(df.Tempo_s)
