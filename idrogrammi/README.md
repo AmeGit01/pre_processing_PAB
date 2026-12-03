@@ -46,8 +46,9 @@ idrogrammi/
 │   ├── piena_gennaio/           piene 2018 individuate automaticamente
 │   ├── piena_aprile/
 │   ├── piena_novembre/
-│   ├── scalini/                 idrogrammi a 20 scalini
-│   └── scalini_40/              idrogrammi a 40 scalini
+│   ├── scalini_20/              20 scalini da 10 h
+│   ├── scalini_40/              40 scalini da 10 h
+│   └── scalini_40_20h/          40 scalini da 20 h
 └── immagini/                    grafici, una sottocartella per serie (ignorati da git)
 ```
 
@@ -224,10 +225,11 @@ Per aggiungere una piena basta aggiungere una riga a `PIENE`.
 ### `crea_idrogrammi_scalini.jl`: idrogrammi a scalini
 
 ```bash
-julia --project=. src/crea_idrogrammi_scalini.jl [cartella_output] [numero_scalini]
+julia --project=. src/crea_idrogrammi_scalini.jl [cartella_output] [numero_scalini] [ore_scalino] [ore_primo]
 
-julia --project=. src/crea_idrogrammi_scalini.jl                               # 20 scalini -> basement_input/scalini/
-julia --project=. src/crea_idrogrammi_scalini.jl basement_input/scalini_40 40  # 40 scalini -> basement_input/scalini_40/
+julia --project=. src/crea_idrogrammi_scalini.jl                                         # -> basement_input/scalini_20/
+julia --project=. src/crea_idrogrammi_scalini.jl basement_input/scalini_40 40            # -> basement_input/scalini_40/
+julia --project=. src/crea_idrogrammi_scalini.jl basement_input/scalini_40_20h 40 20 21  # -> basement_input/scalini_40_20h/
 ```
 
 Produce idrogrammi a portata crescente a gradini. Servono a far passare il modello per una
@@ -247,13 +249,17 @@ Grigno.
   altezza `QTotaleMax/N` fino a `QTotaleMax`:
   - con N = 20: 1%, 5%, 10%, …, 100%;
   - con N = 40: 1%, 2.5%, 5%, …, 100%.
-- **Tempi.**
-  - Il primo livello dura fino a 37 800 s (10.5 h).
-  - Ogni scalino dura 36 000 s (10 h): una rampa lineare di 1 800 s e un tratto costante
-    di 34 200 s.
+- **Tempi.** Per default:
+  - Il primo livello dura fino a 37 800 s (10.5 h, `ore_primo`).
+  - Ogni scalino dura 36 000 s (10 h, `ore_scalino`): una rampa lineare di 1 800 s e un
+    tratto costante di 34 200 s.
   - Il salvataggio di BASEMENT ogni 36 000 s cade quindi a regime, 9 h dopo la fine della
     rampa e 30 min prima della rampa successiva.
   - Durata totale: circa 210 h con 20 scalini, circa 410 h con 40.
+  - Con `ore_scalino = 20` e `ore_primo = 21` (`scalini_40_20h`) la rampa resta di 1 800 s
+    e il tratto costante diventa di 70 200 s. La durata totale è circa 821 h. Con un
+    salvataggio di BASEMENT ogni 72 000 s, ogni salvataggio cade 1 h prima della rampa
+    successiva.
 - **Scrive**:
   - in `<cartella_output>/` i 19 file `<Nome>.csv` e `IC_scalini.txt`;
   - in `immagini/<nome cartella output>/` un grafico per affluente, un grafico della

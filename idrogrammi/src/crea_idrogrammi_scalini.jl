@@ -19,9 +19,12 @@ Salva anche i grafici in immagini/<nome cartella output>/: uno per affluente, un
 con la portata cumulata a fine tratto, e uno che confronta i 4 tratti.
 
 Uso (dalla cartella idrogrammi/, con il Project.toml di questa cartella):
-    julia --project=. src/crea_idrogrammi_scalini.jl [cartella_output] [numero_scalini]
-Senza argomenti scrive 20 scalini in basement_input/scalini/. Ad esempio, per 40 scalini:
+    julia --project=. src/crea_idrogrammi_scalini.jl [cartella_output] [numero_scalini] [ore_scalino] [ore_primo]
+Senza argomenti scrive 20 scalini in basement_input/scalini_20/. Ad esempio, per 40 scalini:
     julia --project=. src/crea_idrogrammi_scalini.jl basement_input/scalini_40 40
+ore_scalino (default 10) è la durata di ogni scalino, rampa compresa; ore_primo (default
+ore_scalino + 0.5) è la durata del primo livello. Scalini da 20 h con primo livello da 21 h:
+    julia --project=. src/crea_idrogrammi_scalini.jl basement_input/scalini_40_20h 40 20 21
 """
 
 ENV["GKSwstype"] = "100"    # GR senza finestra: i grafici vengono solo salvati
@@ -29,8 +32,10 @@ ENV["GKSwstype"] = "100"    # GR senza finestra: i grafici vengono solo salvati
 using Printf, Plots, Plots.Measures
 
 const InputFolder  = normpath(joinpath(@__DIR__, "..", "basement_input", "originali_Vaia"))
-const OutputFolder = isempty(ARGS) ? normpath(joinpath(@__DIR__, "..", "basement_input", "scalini")) : ARGS[1]
+const OutputFolder = isempty(ARGS) ? normpath(joinpath(@__DIR__, "..", "basement_input", "scalini_20")) : ARGS[1]
 const NumeroScalini = length(ARGS) >= 2 ? parse(Int, ARGS[2]) : 20
+const OreScalino    = length(ARGS) >= 3 ? parse(Float64, ARGS[3]) : 10.0           # h, durata di ogni scalino
+const OrePrimo      = length(ARGS) >= 4 ? parse(Float64, ARGS[4]) : OreScalino + 0.5  # h, durata del primo livello
 const ImmaginiFolder = normpath(joinpath(@__DIR__, "..", "immagini", basename(rstrip(OutputFolder, '/'))))
 
 # Tratti da monte verso valle, con gli affluenti che entrano in ognuno. L'ordine è quello
@@ -48,13 +53,13 @@ const ColoreLinea = "#2a78d6"
 const ColoriTratti = ["#86b6ef", "#5598e7", "#2a78d6", "#144a8a"]   # da monte a valle, chiaro -> scuro
 const StileGrafico = (; xlabel="tempo [h]", ylabel="Portata [m³/s]", linewidth=2, gridalpha=0.15,
                       size=(1000, 560), dpi=150, left_margin=6mm, bottom_margin=6mm,
-                      xticks=0:24:(10 * NumeroScalini + 24), framestyle=:axes, titlefontsize=11, top_margin=3mm)
+                      xticks=0:(OreScalino * NumeroScalini > 300 ? 48 : 24):(OreScalino * NumeroScalini + OrePrimo + 24), framestyle=:axes, titlefontsize=11, top_margin=3mm)
 
 const QTotaleMax = 700.0                # m³/s, somma degli affluenti all'ultimo scalino
 const Livelli    = [0.01; (1:NumeroScalini) ./ NumeroScalini]  # frazioni di QTotaleMax, una per scalino
-const DurataScalino = 36000             # s, uguale all'intervallo di output di BASEMENT
+const DurataScalino = round(Int, OreScalino * 3600)  # s, con 10 h è uguale all'intervallo di output di BASEMENT
 const Rampa         = 1800              # s, durata del passaggio tra due scalini
-const PrimaRampa    = 37800             # s, inizio della prima rampa
+const PrimaRampa    = round(Int, OrePrimo * 3600)    # s, inizio della prima rampa
 
 # Nomi degli affluenti, nello stesso ordine del file delle condizioni iniziali Vaia
 function leggi_nomi()
