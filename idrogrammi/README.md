@@ -17,7 +17,9 @@ Gli idrogrammi possono essere:
 ## Installazione ed esecuzione
 
 Tutti gli script si lanciano **dalla cartella `idrogrammi/`**, perché usano percorsi
-relativi a questa cartella, con l'ambiente definito in `Project.toml`:
+relativi a questa cartella, con l'ambiente definito in `Project.toml`.
+Fa eccezione `main_idrogrammi.jl`, che ricava i percorsi dalla propria posizione e si può
+lanciare da qualunque cartella.
 
 ```bash
 cd idrogrammi
@@ -25,7 +27,8 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'   # solo la prima volta
 julia --project=. src/<script>.jl
 ```
 
-Pacchetti usati: CSV, DataFrames, Dates, OrderedCollections, Plots, Printf, Infiltrator.
+Pacchetti usati: CSV, DataFrames, Dates, OrderedCollections, Plots, Printf, Infiltrator,
+NCDatasets (solo `main_idrogrammi.jl`).
 
 ---
 
@@ -49,6 +52,7 @@ idrogrammi/
 │   ├── scalini_20/              20 scalini da 10 h
 │   ├── scalini_40/              40 scalini da 10 h
 │   └── scalini_40_20h/          40 scalini da 20 h
+├── outputs/                     idrogrammi in NetCDF prodotti da main_idrogrammi.jl
 └── immagini/                    grafici, una sottocartella per serie (ignorati da git)
 ```
 
@@ -90,9 +94,10 @@ negativi sono posti a 0.
 | Brenta6 | 1301 | Brenta5 | |
 | Grigno | 1319 | Brenta6 | chiusura del dominio |
 
-Questa tabella è definita in due punti, e le due versioni vanno tenute allineate:
+Questa tabella è definita in tre punti, e le tre versioni vanno tenute allineate:
 
 - `SOTTOBACINI` in `IdrogrammiUtils.jl`;
+- `SOTTOBACINI` in `main_idrogrammi.jl`;
 - le sottrazioni scritte a mano in `plot_idrogrammi.jl`.
 
 ---
@@ -118,11 +123,85 @@ Questa tabella è definita in due punti, e le due versioni vanno tenute allineat
                                      basement_input/scalini*/
 
        crea_idrogrammi_fittizzi.jl (indipendente) ──► idrogrammi_fittizzi/
+
+       main_idrogrammi.jl (un solo passaggio, prima della simulazione)
+           inputs/brentaVaia.csv ──► struttura Idrogrammi in memoria ──► simulazione
+                                 └──► outputs/idrogrammi_<evento>.nc
 ```
 
 ---
 
 ## Script
+
+### `main_idrogrammi.jl`: idrogrammi per la simulazione, in un solo passaggio (consigliato)
+
+```bash
+julia --project=. src/main_idrogrammi.jl                  # -> outputs/idrogrammi_Vaia.nc
+julia --project=. src/main_idrogrammi.jl <file.nc>        # -> altro file NetCDF
+```
+
+Fa in un colpo solo quello che fanno `estrai_idrogrammi.jl` + `plot_idrogrammi.jl`, senza
+file intermedi. È pensato per girare **subito prima della simulazione**, chiamato dalla
+stessa funzione dell'app che poi lancia il modello (1D in Julia o BASEMENT).
+
+- **Passo temporale**: quello dei dati in input, senza ricampionamento e senza limite di
+  righe. Deve essere costante nella finestra dell'evento, altrimenti lo script si ferma con
+  un errore. `brentaVaia.csv` attuale è orario, quindi per Vaia si ottengono 140 istanti; con
+  un input a 15 minuti se ne otterrebbero 557.
+- **Finestra**: da `inizio` a `fine` inclusi. Entrambe le date devono esistere nel file.
+  Default: `2018-10-28 00:00` – `2018-11-02 19:00`, `nome_evento = "Vaia"`.
+- Usa CSV, DataFrames, Dates e NCDatasets (niente Plots, niente Infiltrator).
+
+Funzioni disponibili dopo `include("src/main_idrogrammi.jl")`:
+
+| Funzione | Cosa fa |
+|---|---|
+| `genera_idrogrammi(input = FILE_INPUT; inizio, fine, nome_evento)` | Calcola gli idrogrammi **solo in memoria** (nessuna scrittura su disco) e restituisce una struttura `Idrogrammi`. `input` è il percorso del CSV o un `DataFrame` già letto con `carica_dati`. |
+| `salva_netcdf(path, idro)` | Salva gli idrogrammi in NetCDF (lo fa lo script quando è lanciato da terminale). |
+
+**Struttura `Idrogrammi`** (da passare direttamente alla funzione successiva):
+
+| Campo | Tipo | Contenuto |
+|---|---|---|
+| `evento` | `String` | nome dell'evento |
+| `date` | `Vector{DateTime}` | istanti dei dati |
+| `tempo_s` | `Vector{Int}` | secondi dall'inizio dell'evento |
+| `dt_s` | `Int` | passo temporale [s] |
+| `nomi` | `Vector{String}` | i 19 affluenti, da monte a valle (ordine della tabella sopra) |
+| `id_bacino` | `Vector{Int}` | BASIN_ID cumulato di ogni affluente |
+| `portate` | `Matrix{Float64}` | portate [m³/s], righe = istanti, colonne = affluenti |
+
+Accesso rapido: `idro["Brenta1"]` (vettore delle portate, senza copia), `idro[i, j]`,
+`pairs(idro)` (coppie `nome => portate`), `length(idro)` (numero di affluenti).
+
+```julia
+include("src/main_idrogrammi.jl")
+idro = genera_idrogrammi()                  # oppure genera_idrogrammi(; inizio=..., fine=...)
+simula(idro)                                # funzione successiva del processo
+```
+
+**File NetCDF** (`outputs/idrogrammi_<evento>.nc`, per il post-processing):
+
+| Variabile | Dimensioni | Contenuto |
+|---|---|---|
+| `time` | `time` | secondi dall'inizio, `units = "seconds since <inizio>"` (CF: letto come data da xarray/NCDatasets) |
+| `portata` | `(time, affluente)` in Julia, `(affluente, time)` in Python | portate [m3 s-1], Float64, identiche a `idro.portate` |
+| `nome_affluente` | `affluente` | nomi degli affluenti |
+| `basin_id` | `affluente` | BASIN_ID cumulato |
+
+Attributi globali: `evento`, `time_step_s`, `source`, `history`, `Conventions = CF-1.8`.
+
+Note sul calcolo:
+
+- Per ottenere gli stessi numeri alla cifra della vecchia pipeline, le sottrazioni sono
+  fatte nello stesso ordine di `plot_idrogrammi.jl` e il filtro sui negativi è
+  `x < 0 ? 0 : x` (non `max(x, 0)`, che trasformerebbe `-0.0` in `0.0`). Per questo non
+  include `IdrogrammiUtils.jl`.
+- Con input orario e valori di default le portate sono identiche (anche nel testo, `-0.0`
+  compreso) a quelle di `basement_input/originali_Vaia/`.
+- Non scrive i CSV per BASEMENT né i file di `idrogrammi_con_date/`, e non produce grafici.
+- Stato dei lavori e passi successivi (integrazione nell'app): vedi
+  [`NOTE_main_idrogrammi.md`](NOTE_main_idrogrammi.md).
 
 ### `estrai_idrogrammi.jl`: idrogrammi cumulati per l'intero 2018
 
